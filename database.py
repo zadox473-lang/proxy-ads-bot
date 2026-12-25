@@ -170,6 +170,7 @@ class Database:
         await self._ensure_column("ad_slots", "is_enabled", "INTEGER NOT NULL DEFAULT 1")
         await self._ensure_column("ad_slots", "sent_count", "INTEGER NOT NULL DEFAULT 0")
         await self._ensure_column("ad_slots", "slot_delay", "INTEGER NOT NULL DEFAULT 0")
+        await self._ensure_column("ad_slots", "media_path", "TEXT DEFAULT ''")
 
         await self._conn.commit()
 
@@ -539,6 +540,7 @@ class Database:
             "is_enabled",
             "sent_count",
             "slot_delay",
+            "media_path",
         }
         filtered = {k: v for k, v in fields.items() if k in allowed}
         if not filtered:

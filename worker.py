@@ -350,13 +350,20 @@ class UserbotEngine:
         try:
             if not await client.is_user_authorized():
                 return False, f"Account {acc['phone']} session expired."
-            if slot.get("mode") == "forward" and slot.get("source_chat_id") and slot.get("source_message_id"):
+            text = slot.get("message_text", "") or ""
+            if slot.get("human_behaviour") and text:
+                text = apply_human_variation(text)
+            media_path = (slot.get("media_path") or "").strip()
+            if media_path:
+                from pathlib import Path as _P
+                if _P(media_path).exists():
+                    await client.send_file("me", media_path, caption=text or None, parse_mode="html")
+                else:
+                    await client.send_message("me", text or "(media missing)", parse_mode="html", link_preview=False)
+            elif slot.get("mode") == "forward" and slot.get("source_chat_id") and slot.get("source_message_id"):
                 await client.forward_messages("me", slot["source_message_id"], from_peer=slot["source_chat_id"])
             else:
-                text = slot.get("message_text", "")
-                if slot.get("human_behaviour"):
-                    text = apply_human_variation(text)
-                await client.send_message("me", text, parse_mode="html", link_preview=False)
+                await client.send_message("me", text or "-", parse_mode="html", link_preview=False)
             return True, f"Test ad sent to Saved Messages of {acc.get('username') or acc['phone']}!"
         except Exception as exc:
             return False, f"Test send failed: {exc}"
@@ -648,7 +655,27 @@ class UserbotEngine:
                                     client, dlg.entity, slot.get("topic", "General"), topic_cache
                                 )
                                 custom_delay = int(slot.get("slot_delay", 0) or 0)
-                                if slot["mode"] == "forward" and slot["source_chat_id"] and slot["source_message_id"]:
+                                text = slot.get("message_text") or ""
+                                if slot.get("human_behaviour") and text:
+                                    text = apply_human_variation(text)
+                                media_path = (slot.get("media_path") or "").strip()
+                                from pathlib import Path as _P
+                                if media_path and _P(media_path).exists():
+                                    await client.send_file(
+                                        dlg.entity,
+                                        media_path,
+                                        caption=text or None,
+                                        parse_mode="html",
+                                        reply_to=reply_to,
+                                    )
+                                    base_d = custom_delay if custom_delay > 0 else u_state.get("send_delay", 8)
+                                    wait_sec = compute_safe_delay(
+                                        base_d,
+                                        jitter_enabled=jitter_on,
+                                        warmup_mode=bool(fresh_acc.get("warmup_mode")),
+                                        min_delay=plan.min_send_delay,
+                                    )
+                                elif slot.get("mode") == "forward" and slot.get("source_chat_id") and slot.get("source_message_id"):
                                     await client.forward_messages(
                                         dlg.entity,
                                         slot["source_message_id"],
@@ -662,12 +689,9 @@ class UserbotEngine:
                                         min_delay=60,
                                     )
                                 else:
-                                    text = slot["message_text"]
-                                    if slot.get("human_behaviour"):
-                                        text = apply_human_variation(text)
                                     await client.send_message(
                                         dlg.entity,
-                                        text,
+                                        text or "-",
                                         parse_mode="html",
                                         reply_to=reply_to,
                                         link_preview=False,

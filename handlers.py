@@ -1538,9 +1538,34 @@ async def cb_hb_toggle(callback: CallbackQuery, db: Database, state: FSMContext)
 async def msg_save_ad(message: Message, bot: Bot, db: Database, state: FSMContext) -> None:
     data = await state.get_data()
     slot_idx = int(data.get("slot_idx", 1))
-    is_forward = message.forward_origin is not None
-    mode = "forward" if is_forward else "send"
     body = message.html_text or message.text or message.caption or ""
+    media_path = ""
+    mode = "send"
+
+    # Download photo/video so hosted accounts can send without broken Forward
+    try:
+        from pathlib import Path as _P
+        media_dir = _P("ad_media")
+        media_dir.mkdir(exist_ok=True)
+        if message.photo:
+            ph = message.photo[-1]
+            dest = media_dir / f"u{message.from_user.id}_s{slot_idx}_{ph.file_unique_id}.jpg"
+            await bot.download(ph, destination=dest)
+            media_path = str(dest)
+            mode = "media"
+        elif message.video:
+            vid = message.video
+            dest = media_dir / f"u{message.from_user.id}_s{slot_idx}_{vid.file_unique_id}.mp4"
+            await bot.download(vid, destination=dest)
+            media_path = str(dest)
+            mode = "media"
+        elif message.forward_origin is not None and not media_path:
+            # text-only forward still marked forward (may fail on other accounts)
+            mode = "forward"
+    except Exception as exc:
+        await message.answer(f"⚠️ Media download failed: <code>{exc}</code> — saving text only.")
+        mode = "send"
+
     await db.update_ad_slot(
         message.from_user.id,
         slot_idx,
@@ -1548,13 +1573,15 @@ async def msg_save_ad(message: Message, bot: Bot, db: Database, state: FSMContex
         message_text=body,
         source_chat_id=message.chat.id,
         source_message_id=message.message_id,
+        media_path=media_path,
         is_set=1,
         is_enabled=1,
     )
     await state.clear()
     await set_message_reaction(bot.token, message.chat.id, message.message_id, emoji_id("sparkle"), "✨")
+    tag = "MEDIA (photo/video)" if media_path else mode.upper()
     await message.answer(
-        f"{tg_emoji('sparkle')} Ad slot #{slot_idx} saved in <b>{mode.upper()}</b> mode!",
+        f"{tg_emoji('sparkle')} Ad slot #{slot_idx} saved in <b>{tag}</b> mode!",
         reply_markup=InlineKeyboardMarkup(
             inline_keyboard=[
                 [
